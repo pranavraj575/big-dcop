@@ -5,6 +5,24 @@ import time
 
 HARD_PENALTY = -1000000
 
+# Penalty applied per request an agent takes beyond its cardinality cap K.
+# Must dominate the per-request reward (max 1.0) so exceeding K is never worth it.
+CARDINALITY_PENALTY = 1000.0
+
+
+def _make_cardinality_fn(k, penalty=CARDINALITY_PENALTY):
+    """Reward fn enforcing "at most k of these vars may be 1".
+
+    Returns 0 while the number of selected vars is within the cap and a large
+    negative value (scaled by the excess) once it is exceeded.
+    """
+
+    def fn(vi, a):
+        excess = sum(a[i] for i in vi) - k
+        return 0.0 if excess <= 0 else -penalty * excess
+
+    return fn
+
 
 def parse_json_to_dcop_and_overlaps(json_filepath):
     """
@@ -102,6 +120,28 @@ def parse_json_to_dcop_and_overlaps(json_filepath):
             "variables": var_list,
             "fn": lambda vi, a: 0.0 if (n := sum(a[i] for i in vi)) == 0 else (1.0 if n == 1 else 1.0 / (n * n)),
         }
+
+    # Per-agent cardinality constraint: an agent can take at most K requests,
+    # where K upper-bounds its schedule size from memory capacity.  Dividing the
+    # capacity by the smallest per-request memory cost yields the largest number
+    # of requests that could ever fit, i.e. a valid upper bound (e.g. capacity
+    # 100, smallest request 10 -> K = 10).
+    agent_to_vars = defaultdict(list)
+    for var_name, agent_id in pydcop["var_to_agent"].items():
+        agent_to_vars[agent_id].append(var_name)
+
+    for agent_id, var_list in agent_to_vars.items():
+        min_data = min((t["data"] for t in agent_tasks[agent_id] if t["data"] > 0), default=0.0)
+        if min_data <= 0:
+            continue
+        k = int(agent_capacities[agent_id] // min_data)
+        # Only add the constraint when it can actually bind.
+        if k < len(var_list):
+            pydcop["constraints"][f"cardinality_{agent_id}"] = {
+                "variables": var_list,
+                "fn": _make_cardinality_fn(k),
+                "kind": "cardinality",
+            }
 
     return (
         pydcop,

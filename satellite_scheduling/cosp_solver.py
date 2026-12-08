@@ -125,6 +125,9 @@ class COSPSolver(ABC):
 
         # constraints[c_idx] = (var_indices: List[int], fn: Callable)
         self.constraints: List[Tuple[List[int], Callable]] = []
+        # constraint_kinds[c_idx] = "reward" (default) | "cardinality" | ...
+        # Used by per-constraint-argmax extraction to skip non-reward constraints.
+        self.constraint_kinds: List[str] = []
         self._build_constraints(pydcop_dict.get("constraints", {}))
 
         # var_to_constraints[var_idx] = list of constraint indices that include this var
@@ -150,18 +153,21 @@ class COSPSolver(ABC):
 
     def _build_constraints(self, constraints_dict: dict):
         for c_name, c_spec in constraints_dict.items():
+            kind = "reward"
             if isinstance(c_spec, list):
                 var_names = c_spec
                 fn = _make_reward_fn()
             elif isinstance(c_spec, dict):
                 var_names = c_spec.get("variables", [])
                 fn = c_spec.get("fn", _make_reward_fn())
+                kind = c_spec.get("kind", "reward")
             else:
                 continue
 
             var_indices = [self.var_to_idx[v] for v in var_names if v in self.var_to_idx]
             if var_indices:
                 self.constraints.append((var_indices, fn))
+                self.constraint_kinds.append(kind)
 
     def _compute_messages_per_iter(self) -> int:
         """
@@ -775,17 +781,28 @@ class RegretMatchingSolver(COSPSolver):
             u0, u1 = self._compute_utils(vi, snap)
             self.assignments[vi] = 1 if u1 >= u0 else 0
 
+    @staticmethod
+    def _discount_factor(t: int, exponent: float) -> float:
+        """Return t**exponent / (1 + t**exponent), for t >= 1."""
+        if t < 1:
+            raise ValueError("Discount iteration t must be at least 1.")
+
+        if exponent >= 0.0:
+            inverse_power = t ** (-exponent)
+            return 1.0 / (1.0 + inverse_power)
+
+        power = t ** exponent
+        return power / (1.0 + power)
+
+
     def _get_discounts(self, t: int):
-        if self.use_discounted:
-            ta = t**self.alpha
-            pos = ta / (ta + 1.0)
-            neg = 0.0
-            if self.beta > 0:
-                tb = t**self.beta
-                neg = tb / (tb + 1.0)
-        else:
-            pos = neg = 1.0
-        return pos, neg
+        if not self.use_discounted:
+            return 1.0, 1.0
+
+        return (
+            self._discount_factor(t, self.alpha),
+            self._discount_factor(t, self.beta),
+        )
 
     @staticmethod
     def _strategy_from_regrets(r0: float, r1: float) -> float:
@@ -935,7 +952,11 @@ class RegretMatchingSolver(COSPSolver):
         final_assignments = [0] * self.n_vars
 
         # For each constraint, award 1 to the variable with the highest p1.
-        for var_indices, _ in self.constraints:
+        for c_idx, (var_indices, _) in enumerate(self.constraints):
+            # Non-reward constraints (e.g. per-agent cardinality caps) span many
+            # of one agent's vars; they must not be treated as reward constraints.
+            if self.constraint_kinds[c_idx] != "reward":
+                continue
             if len(var_indices) == 1:
                 # Unary constraint (penalty): preserve the stochastic assignment.
                 vi = var_indices[0]
@@ -1008,20 +1029,25 @@ class FTRLSolver(RegretMatchingSolver):
     # ------------------------------------------------------------------
 
     def _get_cum_utilities(self, vi: int):
-        """Return (r0, r1) for variable vi."""
+        """Return the cumulative utilities for actions 0 and 1."""
         if self.context_based:
             ctx = self._context(vi)
-            return self.cum_u0[vi].get(ctx, 0.0), self.cum_u0[vi].get(ctx, 0.0)
-        return self.cum_u0[vi], self.cum_u0[vi]
+            return (
+                self.cum_u0[vi].get(ctx, 0.0),
+                self.cum_u1[vi].get(ctx, 0.0),
+            )
+
+        return self.cum_u0[vi], self.cum_u1[vi]
+
 
     def _set_cum_utilities(self, vi: int, u0: float, u1: float):
         if self.context_based:
             ctx = self._context(vi)
             self.cum_u0[vi][ctx] = u0
-            self.cum_u0[vi][ctx] = u1
+            self.cum_u1[vi][ctx] = u1
         else:
             self.cum_u0[vi] = u0
-            self.cum_u0[vi] = u1
+            self.cum_u1[vi] = u1
 
     def _strategy_from_cum_utilties(self, cu0: float, cu1: float) -> float:
         if self.regularization == "mwu":
@@ -1282,7 +1308,11 @@ class perRequestBaselineSolver(COSPSolver):
         final_assignments = [0] * self.n_vars
 
         # For each constraint, award 1 to the variable with the highest p1.
-        for var_indices, _ in self.constraints:
+        for c_idx, (var_indices, _) in enumerate(self.constraints):
+            # Non-reward constraints (e.g. per-agent cardinality caps) span many
+            # of one agent's vars; they must not be treated as reward constraints.
+            if self.constraint_kinds[c_idx] != "reward":
+                continue
             if len(var_indices) == 1:
                 # Unary constraint (penalty): preserve the stochastic assignment.
                 vi = var_indices[0]
