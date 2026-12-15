@@ -17,6 +17,10 @@ rm -r "${MAIN_TEMP}/iterative_pricing"
 cp -r ${HP_OPTIM_EXP} ${HP_OPTIM_TEMP}
 rm -r "${HP_OPTIM_TEMP}/c_0" "${HP_OPTIM_TEMP}/c_100"
 
+# python satellite_scheduling/analyze_run_experiments.py --hyperparam-optim --output ${HP_OPTIM_TEMP}/* ${MAIN_TEMP} --plot output/cosp_plots/context --algorithms satellite_scheduling/algo_configs/plot_context_based_algs.json --max-iteration "$MAX_ITER" --add-baseline .471;
+# python satellite_scheduling/analyze_run_experiments.py --hyperparam-optim --output ${HP_OPTIM_TEMP}/* ${MAIN_TEMP} --plot output/cosp_plots/context --algorithms satellite_scheduling/algo_configs/plot_context_based_algs.json --max-iteration "$MAX_ITER" --max-mess 85000 --add-baseline .471 --show-numbers;
+# exit 1;
+
 echo "PLOTTING main experiment"
 python satellite_scheduling/analyze_run_experiments.py --hyperparam-optim --output ${HP_OPTIM_TEMP}/* ${MAIN_TEMP} --plot output/cosp_plots/context --algorithms satellite_scheduling/algo_configs/plot_context_based_algs.json --max-iteration "$MAX_ITER" &
 python satellite_scheduling/analyze_run_experiments.py --hyperparam-optim --output ${HP_OPTIM_TEMP}/* ${MAIN_TEMP} --plot output/cosp_plots/no_context --algorithms satellite_scheduling/algo_configs/plot_default_algs.json --max-iteration "$MAX_ITER" &
