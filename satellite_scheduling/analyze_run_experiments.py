@@ -1,26 +1,23 @@
+import argparse
 import copy
-import os
-import json
 import itertools
-import matplotlib.pyplot as plt
+import json
+import os
+import shutil
 
+import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib import rc
 
 from graph_coloring.algo_configs import get_display_name
-import numpy as np
-import argparse
-import shutil
-
 
 latex_exists = bool(shutil.which("latex"))
 
 if latex_exists:
     rc(
         "font",
-        **{
-            "family": "serif",
-            "serif": ["Times"],
-        },
+        family="serif",
+        serif=["Times"],
     )
 rc("text", usetex=latex_exists)
 
@@ -210,7 +207,7 @@ if len(c_values) > 1:
             f"iterative_pricing_c_{'log_' if log_x else ''}graph{'_w_err' if include_error else ''}{'_lg' if include_legend else ''}.png",
         )
         plt.savefig(save_file, bbox_inches="tight", dpi=args.dpi)
-        print(f'saved to {save_file}')
+        print(f"saved to {save_file}")
         plt.close()
 data_with_optimal_c = sum((v for k, v in data_with_optimal_c.items()), [])
 # add all other data
@@ -229,21 +226,23 @@ for framework in frameworks:
         for algo_name, t in zip(algorithms, alg_data):
             print(f"{len(t)} samples: {framework}, {algo_name}")
 
+
 # plot single statistics as a bar graph: best utility and runtime
 def restrict_data(dic):
     # restricts data if args.max_iterations or args.max_messages is specified
-    out_dic=copy.deepcopy(dic)
+    out_dic = copy.deepcopy(dic)
     if args.max_iteration is not None:
-        for k in 'utility_per_iter','runtime_per_iter','messages_per_iter':
-            out_dic['data'][k]=dic['data'][k][:args.max_iteration]
+        for k in "utility_per_iter", "runtime_per_iter", "messages_per_iter":
+            out_dic["data"][k] = dic["data"][k][: args.max_iteration]
     if args.max_messages is not None:
-        msgs=np.cumsum(dic['data']['messages_per_iter'])
+        msgs = np.cumsum(dic["data"]["messages_per_iter"])
         # number of iterations that messages passed is strictly less than the max
-        iters_within_rng=sum(msgs<args.max_messages)
-        for k in 'utility_per_iter','runtime_per_iter','messages_per_iter':
+        iters_within_rng = sum(msgs < args.max_messages)
+        for k in "utility_per_iter", "runtime_per_iter", "messages_per_iter":
             # add one (i.e. stop immediately after the messages go over)
-            out_dic['data'][k]=dic['data'][k][:iters_within_rng+1]
+            out_dic["data"][k] = dic["data"][k][: iters_within_rng + 1]
     return out_dic
+
 
 all_get_stats = (
     lambda dic: max(restrict_data(dic)["data"]["utility_per_iter"]),
@@ -278,12 +277,15 @@ for title, get_stats in zip(
         bars = plt.bar(
             x_vals, np.nanmean(stats, axis=1) - min_stat, bottom=min_stat, width=w, label=framework.replace("_", " ").capitalize()
         )
-        if args.add_baseline is not None and title =='fulfillment' and  framework=='iterative_pricing':
+        if args.add_baseline is not None and title == "fulfillment" and framework == "iterative_pricing":
             # append baseline
             plt.bar(
-                [len(algorithms)], [args.add_baseline - min_stat],
-                bottom=min_stat, width=w, color=bars.get_children()[0].get_facecolor()
-                        )
+                [len(algorithms)],
+                [args.add_baseline - min_stat],
+                bottom=min_stat,
+                width=w,
+                color=bars.get_children()[0].get_facecolor(),
+            )
         for bar in bars:
             if args.show_numbers:
                 txts = [f"{bar.get_height() + min_stat:.3E}", f"{bar.get_height() + min_stat:.3f}"]
@@ -336,9 +338,8 @@ for title, get_stats in zip(
     }
     plt.ylabel(ylabels[title], size=17)
     # plt.xlabel("Algorithm", size=17)
-    if args.add_baseline is not None and title =='fulfillment':
-        plt.xticks(list(x)+[len(algorithms)],
-                   labels=list(map(get_plotting_name, algorithms))+['Per-request Baseline'])
+    if args.add_baseline is not None and title == "fulfillment":
+        plt.xticks(list(x) + [len(algorithms)], labels=list(map(get_plotting_name, algorithms)) + ["Per-request Baseline"])
     else:
         plt.xticks(x, labels=map(get_plotting_name, algorithms))
 
@@ -352,7 +353,7 @@ for title, get_stats in zip(
     plt.grid(True, axis="y")
     save_file = os.path.join(plot_dir, f"{title}_bar.png")
     plt.savefig(save_file, bbox_inches="tight", dpi=args.dpi)
-    print(f'saved to {save_file}')
+    print(f"saved to {save_file}")
     plt.close()
 
 # plot list statistics as a line: utility/runtime per iteration
@@ -414,5 +415,5 @@ for title, get_stats_list in zip(("utility", "runtime", "messages"), all_get_sta
             plot_dir, f"{framework}_iter_plot_{title}{'_w_err' if include_error else ''}{'_lg' if include_legend else ''}.png"
         )
         plt.savefig(save_file, bbox_inches="tight", dpi=args.dpi)
-        print(f'saved to {save_file}')
+        print(f"saved to {save_file}")
         plt.close()
